@@ -474,6 +474,14 @@ var _ = Describe("Cinder controller", func() {
 			th.AssertServiceExists(cinderTest.CinderServicePublic)
 			th.AssertServiceExists(cinderTest.CinderServiceInternal)
 		})
+		It("Creates the db-purge CronJob with the webhook defaults", func() {
+			Eventually(func(g Gomega) {
+				cronJob := GetCronJob(cinderTest.CinderDBPurge)
+				g.Expect(cronJob.Spec.Schedule).To(Equal(cinderv1.DBPurgeDefaultSchedule))
+				g.Expect(cronJob.Spec.JobTemplate.Spec.Template.Spec.Containers[0].Args).To(
+					ContainElement(ContainSubstring(fmt.Sprintf("db purge %d", cinderv1.DBPurgeDefaultAge))))
+			}, timeout, interval).Should(Succeed())
+		})
 	})
 	Context("Cinder is fully deployed", func() {
 		keystoneAPIName := types.NamespacedName{}
@@ -1603,6 +1611,70 @@ var _ = Describe("Cinder controller", func() {
 			}, timeout, interval).Should(Succeed())
 		})
 
+	})
+
+	When("A Cinder is created with a custom DBPurge configuration", func() {
+		BeforeEach(func() {
+			spec := GetDefaultCinderSpec()
+			spec["dbPurge"] = map[string]any{
+				"schedule": "0 3 * * *",
+				"age":      10,
+			}
+			DeferCleanup(th.DeleteInstance, CreateCinder(cinderTest.Instance, spec))
+			DeferCleanup(k8sClient.Delete, ctx, CreateCinderMessageBusSecret(cinderTest.Instance.Namespace, cinderTest.RabbitmqSecretName))
+			DeferCleanup(
+				mariadb.DeleteDBService,
+				mariadb.CreateDBService(
+					cinderTest.Instance.Namespace,
+					GetCinder(cinderName).Spec.DatabaseInstance,
+					corev1.ServiceSpec{
+						Ports: []corev1.ServicePort{{Port: 3306}},
+					},
+				),
+			)
+			infra.SimulateTransportURLReady(cinderTest.CinderTransportURL)
+			DeferCleanup(infra.DeleteMemcached, infra.CreateMemcached(namespace, cinderTest.MemcachedInstance, memcachedSpec))
+			infra.SimulateMemcachedReady(cinderTest.CinderMemcached)
+			DeferCleanup(keystone.DeleteKeystoneAPI, keystone.CreateKeystoneAPI(cinderTest.Instance.Namespace))
+			mariadb.SimulateMariaDBAccountCompleted(cinderTest.Database)
+			mariadb.SimulateMariaDBDatabaseCompleted(cinderTest.Database)
+			th.SimulateJobSuccess(cinderTest.CinderDBSync)
+			th.SimulateJobSuccess(cinderTest.CinderOnlineDataMigration)
+			keystone.SimulateKeystoneServiceReady(cinderTest.CinderKeystoneService)
+			keystone.SimulateKeystoneEndpointReady(cinderTest.CinderKeystoneEndpoint)
+		})
+
+		It("creates the db-purge CronJob with the configured schedule and age", func() {
+			Eventually(func(g Gomega) {
+				cronJob := GetCronJob(cinderTest.CinderDBPurge)
+				g.Expect(cronJob.Spec.Schedule).To(Equal("0 3 * * *"))
+				g.Expect(cronJob.Spec.JobTemplate.Spec.Template.Spec.Containers[0].Args).To(
+					ContainElement(ContainSubstring("db purge 10")))
+			}, timeout, interval).Should(Succeed())
+		})
+
+		It("updates the db-purge CronJob when schedule and age change", func() {
+			Eventually(func(g Gomega) {
+				cronJob := GetCronJob(cinderTest.CinderDBPurge)
+				g.Expect(cronJob.Spec.Schedule).To(Equal("0 3 * * *"))
+				g.Expect(cronJob.Spec.JobTemplate.Spec.Template.Spec.Containers[0].Args).To(
+					ContainElement(ContainSubstring("db purge 10")))
+			}, timeout, interval).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				cinder := GetCinder(cinderName)
+				cinder.Spec.DBPurge.Schedule = "30 5 * * *"
+				cinder.Spec.DBPurge.Age = 20
+				g.Expect(k8sClient.Update(ctx, cinder)).Should(Succeed())
+			}, timeout, interval).Should(Succeed())
+
+			Eventually(func(g Gomega) {
+				cronJob := GetCronJob(cinderTest.CinderDBPurge)
+				g.Expect(cronJob.Spec.Schedule).To(Equal("30 5 * * *"))
+				g.Expect(cronJob.Spec.JobTemplate.Spec.Template.Spec.Containers[0].Args).To(
+					ContainElement(ContainSubstring("db purge 20")))
+			}, timeout, interval).Should(Succeed())
+		})
 	})
 
 	When("Cinder CR instance is built with ExtraMounts", func() {
