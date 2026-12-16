@@ -20,12 +20,9 @@ package v1beta1
 import (
 	"context"
 	"errors"
-	"fmt"
 
-	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	cinderv1 "github.com/openstack-k8s-operators/cinder-operator/api/v1beta1"
@@ -42,7 +39,7 @@ var cinderlog = logf.Log.WithName("cinder-resource")
 
 // SetupCinderWebhookWithManager registers the webhook for Cinder in the manager.
 func SetupCinderWebhookWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewWebhookManagedBy(mgr).For(&cinderv1.Cinder{}).
+	return ctrl.NewWebhookManagedBy(mgr, &cinderv1.Cinder{}).
 		WithValidator(&CinderCustomValidator{}).
 		WithDefaulter(&CinderCustomDefaulter{}).
 		Complete()
@@ -57,15 +54,10 @@ func SetupCinderWebhookWithManager(mgr ctrl.Manager) error {
 // as it is used only for temporary operations and does not need to be deeply copied.
 type CinderCustomDefaulter struct{}
 
-var _ webhook.CustomDefaulter = &CinderCustomDefaulter{}
+var _ admission.Defaulter[*cinderv1.Cinder] = &CinderCustomDefaulter{}
 
 // Default implements webhook.CustomDefaulter so a webhook will be registered for the Kind Cinder.
-func (d *CinderCustomDefaulter) Default(_ context.Context, obj runtime.Object) error {
-	cinder, ok := obj.(*cinderv1.Cinder)
-
-	if !ok {
-		return fmt.Errorf("%w: expected a Cinder object but got %T", ErrInvalidCinderType, obj)
-	}
+func (d *CinderCustomDefaulter) Default(_ context.Context, cinder *cinderv1.Cinder) error {
 	cinderlog.Info("Defaulting for Cinder", "name", cinder.GetName())
 
 	// Call the Default method on the Cinder type
@@ -88,14 +80,10 @@ type CinderCustomValidator struct {
 	// TODO(user): Add more fields as needed for validation
 }
 
-var _ webhook.CustomValidator = &CinderCustomValidator{}
+var _ admission.Validator[*cinderv1.Cinder] = &CinderCustomValidator{}
 
 // ValidateCreate implements webhook.CustomValidator so a webhook will be registered for the type Cinder.
-func (v *CinderCustomValidator) ValidateCreate(_ context.Context, obj runtime.Object) (admission.Warnings, error) {
-	cinder, ok := obj.(*cinderv1.Cinder)
-	if !ok {
-		return nil, fmt.Errorf("%w: expected a Cinder object but got %T", ErrInvalidCinderType, obj)
-	}
+func (v *CinderCustomValidator) ValidateCreate(_ context.Context, cinder *cinderv1.Cinder) (admission.Warnings, error) {
 	cinderlog.Info("Validation for Cinder upon creation", "name", cinder.GetName())
 
 	// Call the ValidateCreate method on the Cinder type
@@ -103,11 +91,7 @@ func (v *CinderCustomValidator) ValidateCreate(_ context.Context, obj runtime.Ob
 }
 
 // ValidateUpdate implements webhook.CustomValidator so a webhook will be registered for the type Cinder.
-func (v *CinderCustomValidator) ValidateUpdate(_ context.Context, oldObj, newObj runtime.Object) (admission.Warnings, error) {
-	cinder, ok := newObj.(*cinderv1.Cinder)
-	if !ok {
-		return nil, fmt.Errorf("%w: expected a Cinder object for the newObj but got %T", ErrInvalidCinderType, newObj)
-	}
+func (v *CinderCustomValidator) ValidateUpdate(_ context.Context, oldObj, cinder *cinderv1.Cinder) (admission.Warnings, error) {
 	cinderlog.Info("Validation for Cinder upon update", "name", cinder.GetName())
 
 	// Call the ValidateUpdate method on the Cinder type
@@ -115,11 +99,7 @@ func (v *CinderCustomValidator) ValidateUpdate(_ context.Context, oldObj, newObj
 }
 
 // ValidateDelete implements webhook.CustomValidator so a webhook will be registered for the type Cinder.
-func (v *CinderCustomValidator) ValidateDelete(_ context.Context, obj runtime.Object) (admission.Warnings, error) {
-	cinder, ok := obj.(*cinderv1.Cinder)
-	if !ok {
-		return nil, fmt.Errorf("%w: expected a Cinder object but got %T", ErrInvalidCinderType, obj)
-	}
+func (v *CinderCustomValidator) ValidateDelete(_ context.Context, cinder *cinderv1.Cinder) (admission.Warnings, error) {
 	cinderlog.Info("Validation for Cinder upon deletion", "name", cinder.GetName())
 
 	// Call the ValidateDelete method on the Cinder type
